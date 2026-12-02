@@ -1,0 +1,192 @@
+{
+  "equipo": {
+    "nombre": "jimTronco",
+    "cpu": "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz",
+    "python": "3.13.14",
+    "numpy": "2.5.5",
+    "numba": "0.68.1",
+    "cupy": "14.2.0",
+    "gpu": "NVIDIA GeForce RTX 3050 Ti Laptop GPU"
+  },
+  "iteraciones_por_medicion": 200,
+  "tiempos": [
+    {
+      "metodo": "numba lexicográfico",
+      "dispositivo": "cpu",
+      "tipo": "float64",
+      "h": 0.0125,
+      "nodos": 75998,
+      "ns": 6.966972810426855
+    },
+    {
+      "metodo": "NumPy rojo-negro",
+      "dispositivo": "cpu",
+      "tipo": "float64",
+      "h": 0.0125,
+      "nodos": 75998,
+      "ns": 11.536500955235269
+    },
+    {
+      "metodo": "NumPy rojo-negro",
+      "dispositivo": "cpu",
+      "tipo": "float32",
+      "h": 0.0125,
+      "nodos": 75998,
+      "ns": 4.209768672368168
+    },
+    {
+      "metodo": "CuPy rojo-negro",
+      "dispositivo": "gpu",
+      "tipo": "float64",
+      "h": 0.0125,
+      "nodos": 75998,
+      "ns": 9.467663619039955
+    },
+    {
+      "metodo": "CuPy rojo-negro",
+      "dispositivo": "gpu",
+      "tipo": "float32",
+      "h": 0.0125,
+      "nodos": 75998,
+      "ns": 9.996651223260672
+    },
+    {
+      "metodo": "numba lexicográfico",
+      "dispositivo": "cpu",
+      "tipo": "float64",
+      "h": 0.00625,
+      "nodos": 305598,
+      "ns": 7.248036635516522
+    },
+    {
+      "metodo": "NumPy rojo-negro",
+      "dispositivo": "cpu",
+      "tipo": "float64",
+      "h": 0.00625,
+      "nodos": 305598,
+      "ns": 20.810314530128725
+    },
+    {
+      "metodo": "NumPy rojo-negro",
+      "dispositivo": "cpu",
+      "tipo": "float32",
+      "h": 0.00625,
+      "nodos": 305598,
+      "ns": 6.312996159366848
+    },
+    {
+      "metodo": "CuPy rojo-negro",
+      "dispositivo": "gpu",
+      "tipo": "float64",
+      "h": 0.00625,
+      "nodos": 305598,
+      "ns": 2.8166774656655273
+    },
+    {
+      "metodo": "CuPy rojo-negro",
+      "dispositivo": "gpu",
+      "tipo": "float32",
+      "h": 0.00625,
+      "nodos": 305598,
+      "ns": 2.4359190834305813
+    },
+    {
+      "metodo": "numba lexicográfico",
+      "dispositivo": "cpu",
+      "tipo": "float64",
+      "h": 0.003125,
+      "nodos": 1225598,
+      "ns": 7.393985221983545
+    },
+    {
+      "metodo": "NumPy rojo-negro",
+      "dispositivo": "cpu",
+      "tipo": "float64",
+      "h": 0.003125,
+      "nodos": 1225598,
+      "ns": 76.90551102369949
+    },
+    {
+      "metodo": "NumPy rojo-negro",
+      "dispositivo": "cpu",
+      "tipo": "float32",
+      "h": 0.003125,
+      "nodos": 1225598,
+      "ns": 18.05732752511206
+    },
+    {
+      "metodo": "CuPy rojo-negro",
+      "dispositivo": "gpu",
+      "tipo": "float64",
+      "h": 0.003125,
+      "nodos": 1225598,
+      "ns": 2.449889360391125
+    },
+    {
+      "metodo": "CuPy rojo-negro",
+      "dispositivo": "gpu",
+      "tipo": "float32",
+      "h": 0.003125,
+      "nodos": 1225598,
+      "ns": 1.2565771971460409
+    },
+    {
+      "metodo": "numba lexicográfico",
+      "dispositivo": "cpu",
+      "tipo": "float64",
+      "h": 0.0015625,
+      "nodos": 4908798,
+      "ns": 7.773654568879551
+    },
+    {
+      "metodo": "NumPy rojo-negro",
+      "dispositivo": "cpu",
+      "tipo": "float64",
+      "h": 0.0015625,
+      "nodos": 4908798,
+      "ns": 50.9605028563263
+    },
+    {
+      "metodo": "NumPy rojo-negro",
+      "dispositivo": "cpu",
+      "tipo": "float32",
+      "h": 0.0015625,
+      "nodos": 4908798,
+      "ns": 22.70687172300206
+    },
+    {
+      "metodo": "CuPy rojo-negro",
+      "dispositivo": "gpu",
+      "tipo": "float64",
+      "h": 0.0015625,
+      "nodos": 4908798,
+      "ns": 2.36938370665761
+    },
+    {
+      "metodo": "CuPy rojo-negro",
+      "dispositivo": "gpu",
+      "tipo": "float32",
+      "h": 0.0015625,
+      "nodos": 4908798,
+      "ns": 1.1899906045256596
+    }
+  ],
+  "convergencia": [
+    {
+      "dispositivo": "cpu",
+      "h": 0.00625,
+      "iteraciones": 1025,
+      "residuo": 9.236694742398299e-11,
+      "segundos": 3.4345743000740185,
+      "Q1": -29.858785272529516
+    },
+    {
+      "dispositivo": "gpu",
+      "h": 0.00625,
+      "iteraciones": 1025,
+      "residuo": 9.236694742398299e-11,
+      "segundos": 1.193641999969259,
+      "Q1": -29.858785272529516
+    }
+  ]
+}
