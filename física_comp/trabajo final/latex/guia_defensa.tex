@@ -1,0 +1,556 @@
+% Guía de defensa del trabajo final (versión LaTeX del Claude Doc
+% https://claude.ai/artifact/7ru6StrV9hYWDzYbrZ3YnW).
+% Compilar con: latexmk -pdf guia_defensa.tex
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-nodecimaldot,es-tabla,es-noshorthands]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage{booktabs,tabularx,xltabular}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+\newcommand{\vect}[1]{\mathbf{#1}}
+\newcommand{\ef}{_\text{ef}}
+\newcommand{\pregunta}[1]{\par\medskip\textbf{#1}\enspace}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\title{Trabajo final: guía de defensa}
+\author{Jorge Ignacio Moreno Farías\\
+  \small Física Computacional para Data Science, UAI}
+\date{2 de diciembre de 2026}
+
+\begin{document}
+\maketitle
+
+% ---------------------------------------------------------------------------
+\section*{Lo esencial}
+
+El condensador de altura finita tiene $C\ef = 29.83\,\varepsilon_0R_2$, un 8.8\,\% más que el coaxial
+infinito: cada punta equivale a alargarlo $0.175\,R_2$. En el campo calculado, el corte de Hull del
+magnetrón se reproduce a $6\times10^{-6}$, y la trampa de iones pasa de órbitas regulares a caos al
+subir la energía.
+
+Esta guía explica el notebook \texttt{Trabajo\_Final\_Jorge\_Moreno.ipynb} (y su \texttt{.html}). Los
+resultados numéricos se repiten en cada corrida porque las semillas son fijas; los tiempos de cómputo
+dependen de la máquina. Unidades: $\varepsilon_0 = 1$, longitudes en $R_2$, potenciales en $\Delta V$,
+tiempo en $t_0 = R_2/\sqrt{|q|\Delta V/m}$ y campo magnético en $B_0 = \sqrt{m\Delta V/|q|}\,/R_2$.
+
+{\small
+\renewcommand{\arraystretch}{1.15}
+\begin{xltabular}{\textwidth}{@{}L{0.25\textwidth}YL{0.3\textwidth}@{}}
+  \toprule
+  Dato & Valor & Por qué importa \\
+  \midrule
+  \endfirsthead
+  \toprule
+  Dato & Valor & Por qué importa \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endlastfoot
+  Geometría & $R_1 = 0.4$, $R_2 = 1$, $R_3 = 2$, $H = 4$, $L = 6$; tubos a $-\Delta V/2$ y
+    $+\Delta V/2$ & Todos los pasos $h$ dejan tubos y puntas sobre nodos \\
+  Orden de SOR, frontera suave & 2.00; con el eje ``ingenuo'', error 15 a 21 veces mayor
+    & Valida la ecuación del eje \\
+  $\omega$ óptimo sin tubos ($h = 0.1$ / $0.05$) & 1.8304 / 1.9114 teórico; 1.835 / 1.915 medido
+    & Young con el primer cero de Bessel predice $\omega$ \\
+  $\lambda$ efectivo con tubos & 9.36 (recinto vacío: 1.72) & Con ese $\omega$, las iteraciones bajan
+    a la mitad \\
+  Capacidad efectiva & $29.83\,\varepsilon_0R_2$ (Richardson); coaxial infinito 27.43
+    & Resultado central de la Parte I \\
+  Orden de convergencia de $C$ & 1.05 & Lo limita la singularidad de las puntas \\
+  Corrección de borde & $\Delta C = 2.40\,\varepsilon_0R_2$, igual para $H$ de 1 a 12
+    & Las dos puntas no se influyen \\
+  Pendiente de $C\ef(H)$ & 6.8567, contra 6.8572 analítico & Prueba independiente del solver \\
+  Reciprocidad & asimetría $C_{12}/C_{21}$ de $3\times10^{-11}$ & Identidad exacta del esquema
+    conservativo \\
+  Fuente flotante, $H = 4$ & $\phi_1 = -0.937\,\Delta V$, $\phi_2 = +0.063\,\Delta V$
+    & $\pm\Delta V/2$ solo si el punto medio va a tierra \\
+  Caminata contra SOR & diferencias entre $-1.7$ y $+2.1$ desviaciones estándar en 7 puntos; sin
+    sesgo, de 100 a 245 & Segundo método independiente \\
+  Exponente de $\sigma$ en las puntas & $-0.49$ extrapolado & Singularidad $\sigma \sim d^{-1/2}$ \\
+  Corte de Hull & $B_H = 3.36718\,B_0$; error $6\times10^{-6}$ (cúbico), $-0.35$\,\% (bilineal)
+    & El campo tiene que ser conservativo \\
+  Trampa de iones & regular con $\delta \le 0.02$, caótica desde 0.04, choca desde 0.0634
+    & Caos por las puntas no separables \\
+  Costo por actualización & Python $\sim$1800~ns, numba $\sim$8~ns, GPU 2.4 / 1.2~ns
+    (float64 / float32) & El problema está limitado por la memoria \\
+\end{xltabular}
+}
+\addtocounter{table}{-1}% longtable cuenta la tabla aunque no tenga leyenda
+
+% ---------------------------------------------------------------------------
+\section{Parte I paso a paso (H1--H4)}
+
+Todo el cálculo electrostático descansa en una sola ecuación discreta: es conservativa, y de eso salen
+Gauss, reciprocidad y energía exactos.
+
+\begin{enumerate}
+  \item \textbf{Malla.} \texttt{phi[i, j]} corresponde a $(r, z) = (ih, jh)$. Cada $h$ usado deja
+    $R_1$, $R_2$ y las puntas de los tubos sobre nodos. La máscara \texttt{fijo} marca pared, tapas y
+    tubos; el solver nunca toca esos nodos.
+
+  \item \textbf{Ecuación interior.} Diferencias centrales en
+    $\partial_r^2 + \frac1r\partial_r + \partial_z^2$, despejando el nodo central:
+    \[
+      \phi_{i,j} = \tfrac14\Big[\big(1+\tfrac{1}{2i}\big)\phi_{i+1,j}
+        + \big(1-\tfrac{1}{2i}\big)\phi_{i-1,j} + \phi_{i,j+1} + \phi_{i,j-1}\Big].
+    \]
+    Los coeficientes dependen solo del índice de la fila, no de $h$, porque $h/(2r_i) = 1/(2i)$.
+
+  \item \textbf{Eje.} Por simetría $\partial_r\phi = 0$ en $r = 0$, y por L'Hôpital
+    $\frac1r\partial_r\phi \to \partial_r^2\phi$. El laplaciano en el eje es
+    $2\partial_r^2\phi + \partial_z^2\phi$. Con el nodo espejo $\phi_{-1,j} = \phi_{1,j}$ queda
+    \[
+      \phi_{0,j} = \tfrac16\big(4\phi_{1,j} + \phi_{0,j+1} + \phi_{0,j-1}\big).
+    \]
+
+  \item \textbf{SOR.} Barrido lexicográfico en el lugar: $\phi \leftarrow \phi + \omega(\phi_\text{GS}
+    - \phi)$. Se detiene cuando $\max|\phi_\text{GS} - \phi|/\max|\phi| < 10^{-11}$. Esa tolerancia
+    queda muy por debajo del error de discretización ($\sim10^{-6}$ en la malla más fina), para que el
+    estudio de convergencia mida discretización y no iteración.
+
+  \item \textbf{Validación sin tubos.}
+    \begin{itemize}
+      \item \textbf{Test A:} pared con $\sin(\pi z/L)$; la solución exacta es un solo término de
+        Bessel $I_0$. Da orden 2.00.
+      \item \textbf{Test B:} pared constante, con borde discontinuo en las esquinas. El error global
+        se queda en $\sim7\times10^{-3}$ en las esquinas; lejos de ellas, el orden 2 se mantiene. La
+        serie usa \texttt{i0e}, porque $I_0$ desborda desde $n \approx 681$.
+      \item \textbf{Test C:} con $\phi_{0,j} = \phi_{1,j}$ en el eje, el orden baja a 1.85 y el error
+        es 15 a 21 veces mayor, concentrado en el eje.
+    \end{itemize}
+
+  \item \textbf{$\boldsymbol\omega$ óptimo.} Jacobi reduce el modo más lento por $\rho_J$, y Young da el
+    $\omega$ óptimo:
+    \[
+      \rho_J \approx 1 - \frac{h^2\lambda_1}{4}, \qquad
+      \lambda_1 = \Big(\frac{j_{01}}{R_3}\Big)^2 + \Big(\frac{\pi}{L}\Big)^2, \qquad
+      \omega_\text{opt} = \frac{2}{1 + \sqrt{1 - \rho_J^2}},
+    \]
+    con $j_{01} = 2.4048$. Con tubos no hay $\lambda_1$ cerrado: se mide el mejor $\omega$ con
+    $h = 0.05$, se invierte Young y sale $\lambda\ef = 9.36$.
+
+  \item \textbf{Gauss discreto.} El esquema es exactamente de volúmenes finitos: cada nodo es un anillo
+    de radios $r \pm h/2$, o un disco de radio $h/2$ en el eje. Midiendo el flujo en caras a mitad de
+    celda:
+    \begin{itemize}
+      \item la carga no depende de la caja (12 cifras iguales en tres cajas);
+      \item $C_{12} = C_{21}$ con asimetría de $3\times10^{-11}$.
+    \end{itemize}
+
+  \item \textbf{Matriz y circuito.} $C$ se arma resolviendo con $(\phi_1, \phi_2) = (1, 0)$ y
+    $(0, 1)$. Equivale a tres capacitores: $C_{12}^{\,p} = 28.29$ entre los tubos, $C_{1g} = 3.09$
+    del tubo interior a tierra (solo por las puntas) y $C_{2g} = 46.19$ del exterior a tierra.
+    \[
+      C\ef = C_{12}^{\,p} + \tfrac12 C_{1g}.
+    \]
+
+  \item \textbf{Fuente flotante.} Con carga total cero, en unidades de $\Delta V$:
+    \[
+      \phi_1 = -\frac{C_{2g}}{C_{1g} + C_{2g}}, \qquad \phi_2 = \frac{C_{1g}}{C_{1g} + C_{2g}}.
+    \]
+    Con $H = 4$ da $-0.937$ y $+0.063$, que tienden a $-1$ y $0$ como $1/H$.
+
+  \item \textbf{Orden 1 y Richardson.} Cerca de la punta de una lámina, $\phi \sim \rho^{1/2}$, así que
+    el error de $C$ escala como $h$. Con las tres mallas más finas,
+    \[
+      p = \log_2\frac{C_{4h} - C_{2h}}{C_{2h} - C_h}, \qquad
+      C_R = C_h + \frac{C_h - C_{2h}}{2^p - 1}.
+    \]
+    El orden observado es 1.05, y Richardson con ese $p$ da $C\ef = 29.83$.
+
+  \item \textbf{Efecto de borde contra $\boldsymbol H$.} Con la distancia a las tapas fija,
+    $C\ef(H) = C'H + \Delta C$. La pendiente coincide con $2\pi/\ln(R_2/R_1)$ al 0.01\,\%, y
+    $\Delta C = 2.40$ sale constante entre $H = 1$ y $H = 12$. Por punta,
+    $\Delta L = \Delta C/(2C') = 0.175\,R_2$.
+
+  \item \textbf{H3, caminata sesgada.} Los pesos de la ecuación discreta son probabilidades:
+    $p_{r\pm} = (1 \pm 1/2i)/4$, $p_{z\pm} = 1/4$, y en el eje $p_{r+} = 2/3$.
+    \begin{itemize}
+      \item La deriva radial por paso es $h^2/(4r)$, la de un movimiento browniano 3D proyectado
+        en $r$.
+      \item El promedio de los caminantes resuelve el mismo sistema que SOR, así que la diferencia es
+        solo estadística.
+      \item Corre con un \texttt{Pool} y semillas de \texttt{SeedSequence.spawn}, como en la T04.
+    \end{itemize}
+
+  \item \textbf{H4, energía y $\boldsymbol\sigma$.}
+    \begin{itemize}
+      \item \textbf{Energía:} $\frac12\sum Q\phi$ y la suma por aristas coinciden a $10^{-10}$
+        (identidad de Green discreta).
+      \item \textbf{Muestreo por importancia:} con $q \propto 1/r$, el peso
+        $f/q = \pi\,\Delta z\,\ln(R_2/R_1)\,r^2|\vect E|^2$ es constante si $|\vect E| \propto 1/r$.
+      \item \textbf{Densidad de carga:} $\sigma$ en cada nodo del tubo se pondera con $(r \pm h/2)/r$.
+        Sin esos factores, el centro del tubo interior sale 1.5\,\% bajo.
+      \item \textbf{Exponente en la punta:} se ajusta $\sigma = a\,d^{\,p}(1 + kd)$ con $d \ge 8h$. Da
+        $p = -0.457$, $-0.473$ y $-0.482$ al refinar $h$, y $-0.49$ extrapolado.
+    \end{itemize}
+\end{enumerate}
+
+% ---------------------------------------------------------------------------
+\section{Parte II paso a paso (H5--H8)}
+
+Las partículas se integran con Boris en un campo que tiene que ser exactamente un gradiente. Con eso,
+las leyes de conservación predicen lo que se mide.
+
+\begin{enumerate}
+  \item \textbf{Ecuación sin unidades.} $d\vect v/dt = s(\vect E + \vect v\times\vect B)$, con $s$ el
+    signo de la carga. La frecuencia de ciclotrón es $\omega_c = |\vect B|$, la energía
+    $\frac12 v^2 + s\phi$ y el momento angular canónico $p_\theta = r v_\theta + sBr^2/2$.
+
+  \item \textbf{Boris.} Medio impulso eléctrico, rotación magnética y otro medio impulso; luego
+    $\vect x$ avanza con la velocidad nueva. Con $\vect t = s\vect B\,\Delta t/2$:
+    \begin{align*}
+      \vect v^- &= \vect v^{n-1/2} + s\vect E(\vect x^n)\,\Delta t/2, &
+      \vect v' &= \vect v^- + \vect v^-\times\vect t, &
+      \vect v^+ &= \vect v^- + \vect v'\times\frac{2\vect t}{1+t^2},\\
+      \vect v^{n+1/2} &= \vect v^+ + s\vect E(\vect x^n)\,\Delta t/2, &
+      \vect x^{n+1} &= \vect x^n + \vect v^{n+1/2}\,\Delta t.
+    \end{align*}
+    La rotación no cambia $|\vect v|$, así que un campo $\vect B$ puro no altera la energía. Con
+    $\vect B = 0$ es el leapfrog de la clase 14.
+    \begin{itemize}
+      \item \textbf{Inicio:} se aplica una actualización de $-\Delta t/2$ desde $\vect v(0)$.
+      \item \textbf{Diagnósticos:} media actualización hacia adelante para tener $\vect v$ en $t_n$.
+      \item \textbf{Implementación:} en cartesianas (sin singularidad en $r = 0$), con \texttt{numba},
+        y el campo se pasa como función.
+    \end{itemize}
+
+  \item \textbf{Test 1, $\boldsymbol B$ uniforme.} Boris rota en $\theta$ con
+    $\tan(\theta/2) = \omega_c\Delta t/2$. De ahí salen
+    \[
+      \omega_\text{num} = \frac{2}{\Delta t}\arctan\frac{\omega_c\Delta t}{2}, \qquad
+      \frac{r}{r_L} = \sqrt{1 + \Big(\frac{\omega_c\Delta t}{2}\Big)^2},
+    \]
+    que el código reproduce en 6 cifras.
+
+  \item \textbf{Test 2, coaxial ideal.} Con $E_r = -1/\big(r\ln(R_2/R_1)\big)$, toda órbita circular
+    tiene $v_c^2 = 1/\ln(R_2/R_1) = 1.0447^2$, sin importar el radio. El potencial efectivo da
+    $\kappa = \sqrt2\,\Omega$: $254.56^\circ$ entre máximos radiales (medido: $254.557^\circ$).
+
+  \item \textbf{Test 3, órbita tipo magnetrón.} De $p_\theta$ y la energía sale el radio de retorno
+    como raíz de $g(r)$; Newton da 0.80274, igual al de la órbita.
+    \begin{itemize}
+      \item Boris mantiene el error de energía acotado y proporcional a $\Delta t^2$:
+        $6.6\times10^{-3} \to 1.0\times10^{-4}$.
+      \item RK4 parte mejor, pero deriva linealmente; con $\omega_c\Delta t = 0.1$ supera a Boris
+        cerca de $t \approx 7000$.
+      \item Boris cuesta 14 veces menos por paso.
+    \end{itemize}
+
+  \item \textbf{H6, el campo en la partícula.}
+    \begin{itemize}
+      \item \textbf{Interpolación cúbica de $\phi$} (núcleo de Keys, $4\times4$ nodos), con
+        $\vect E = -\nabla\phi_\text{int}$: la fuerza es conservativa.
+      \item \textbf{Bilineal de $\vect E$:} cada componente se interpola por separado, así que no es el
+        gradiente de nada.
+      \item \textbf{Junto a los tubos} (a menos de $2h$), ambos fallan $\sim$50\,\%, porque
+        $\partial_r\phi$ salta al cruzar una lámina con carga.
+      \item \textbf{Lo que distingue a los dos:} con el cúbico, la energía ganada entre los tubos es
+        exacta ($0.9999\,\Delta V$); con el bilineal, 0.993 a $h = 0.00625$. Al achicar $\Delta t$,
+        el error del cúbico baja y el del bilineal no: es trabajo del campo.
+    \end{itemize}
+
+  \item \textbf{H7, corte de Hull.} Un electrón que parte del reposo en $R_1$ tiene
+    $v_\theta(r) = B(r^2 - R_1^2)/(2r)$. Llega a $R_2$ si $\frac12 v_\theta(R_2)^2 \le \Delta V$:
+    \[
+      B_H = \frac{2\sqrt2}{1-(R_1/R_2)^2}\,B_0 = 3.36718\,B_0.
+    \]
+    No depende del perfil $\phi(r)$, solo de la energía entre cátodo y ánodo. La bisección converge al
+    valor de Hull como $\Delta t^2$ con el campo cúbico, y queda corrida $-0.35$\,\% con el bilineal.
+
+  \item \textbf{H7, destinos y pérdidas.}
+    \begin{itemize}
+      \item Un electrón que vuelve al cátodo rozándolo ($v_r \to 0$) cuenta como absorbido si regresa
+        a menos de $10^{-4}$ de $R_1$.
+      \item En el centro del cátodo el corte es neto. Los electrones emitidos a menos de $\sim0.2$ de
+        una punta salen hacia las tapas: 7--12\,\% de la emisión sobre el corte.
+    \end{itemize}
+
+  \item \textbf{H7, emisión térmica.} Con temperatura $\tau = kT/(|q|\Delta V)$ y
+    $\sigma = \sqrt\tau$, la velocidad normal sigue una Rayleigh, muestreada por transformada inversa
+    ($v_r = \sigma\sqrt{-2\ln(1-u)}$), y las tangenciales son gaussianas.
+    \begin{itemize}
+      \item El criterio $K_r(r) > 0$ en todo $(R_1, R_2]$ predice el destino sin integrar, y coincide
+        con la simulación en el 99.95\,\% de los electrones.
+      \item El ancho del corte escala como $\sqrt\tau$: razón medida 3.19, contra $\sqrt{10} = 3.16$.
+    \end{itemize}
+
+  \item \textbf{H8, trampa de iones.} Con $\ell$ fijo (órbita circular en $r = 0.5$), el problema
+    queda en $(r, z)$ con
+    \[
+      U\ef(r, z) = \phi(r, z) + \frac{\ell^2}{2r^2}, \qquad U_\text{mín} = 0.2892,
+    \]
+    y energías $E = U_\text{mín} + \delta$.
+    \begin{itemize}
+      \item \textbf{Sección de Poincaré:} cruces de $z = L/2$ con $v_z > 0$. Es regular con
+        $\delta \le 0.02$, mixta con 0.03, casi toda caótica desde 0.04.
+      \item \textbf{Lyapunov} (Benettin: $d_0 = 10^{-8}$, reescalado cada 5 unidades de tiempo): 0.082
+        y 0.031 en el mar caótico; en una isla cae como $1/t$. Los valores se repiten con la malla de
+        $h = 0.0125$.
+      \item \textbf{Espectro de $r(t)$:} líneas discretas en la órbita regular; continuo en la
+        caótica.
+      \item \textbf{Profundidad:} la fija el tubo interior,
+        $\delta_\text{tubo} = U\ef(R_1) - U_\text{mín} = 0.0634$. Desde $\sim0.0725$, algunos iones
+        también escapan por las puntas.
+    \end{itemize}
+\end{enumerate}
+
+% ---------------------------------------------------------------------------
+\section{Parte III: rendimiento (H9)}
+
+El SOR de este problema está limitado por la memoria, no por el cálculo. Eso explica por qué gana
+numba, por qué float32 rinde el doble y por qué la GPU solo gana en mallas grandes.
+
+\begin{enumerate}
+  \item \textbf{Intérprete contra compilado.} La misma función de SOR cuesta $\sim$1800~ns por
+    actualización en Python puro (\texttt{.py\_func}) y $\sim$8~ns con numba: unas 200 veces menos.
+
+  \item \textbf{Rojo-negro.} Con la malla coloreada como un tablero, cada nodo rojo solo tiene vecinos
+    negros, así que todos los rojos se actualizan a la vez. Eso permite escribirlo con arreglos (NumPy
+    o CuPy) y mantiene el mismo $\omega$ óptimo. Llega a la misma solución que el lexicográfico
+    ($2.6\times10^{-10}$).
+
+  \item \textbf{float32.} El residuo se estanca en $3\times10^{-6}$, del orden de
+    $\varepsilon_{32}/(2 - \omega) = 2.3\times10^{-6}$: SOR reduce el error por $\omega - 1$ en cada
+    iteración, y el redondeo se acumula como $1/(2 - \omega)$. En la capacidad, las dos precisiones
+    difieren $10^{-6}$, mil veces menos que el error de discretización.
+
+  \item \textbf{Speedup de los caminantes.} Da $\approx 3$ con 4 procesos y $\approx 4$ con 8, y varía
+    algo entre corridas. El tiempo de pared es el del trabajador más lento más lo que cuesta el
+    \texttt{Pool} (0.02--0.1~s).
+    \begin{itemize}
+      \item Con 4 procesos, cada trabajador rinde 0.79 de su ritmo solo: frecuencia de turbo y
+        temperatura.
+      \item Con 8 rinde 0.55: dos hilos por núcleo físico (4 núcleos, 8 hilos).
+      \item Amdahl con un solo $f$ ($\approx 0.1$) mezcla esos efectos: no es código serial.
+    \end{itemize}
+
+  \item \textbf{Reparto de tareas desiguales.} Las órbitas de Poincaré duran entre 0.1~ms y
+    $\sim$0.4~s. El reparto estático por bloques rinde 1.1 con 2 procesos, porque uno se lleva todas
+    las órbitas largas; el dinámico (\texttt{chunksize=1}) rinde 1.8.
+
+  \item \textbf{GPU.} \texttt{benchmark\_gpu.py} corrió en el equipo con Windows (RTX 3050 Ti Laptop,
+    CUDA 12.8, CuPy 14.2) por SSH. La comparación justa es dentro de ese equipo.
+\end{enumerate}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+        xbar, bar shift=0pt, bar width=11pt,
+        width=0.48\textwidth, height=5.6cm, scale only axis,
+        xmin=0, xmax=60, y dir=reverse, enlarge y limits=0.14,
+        ytick={1,...,5},
+        yticklabels={{NumPy rojo-negro, float64 (CPU)}, {NumPy rojo-negro, float32 (CPU)},
+          {numba lexicográfico, float64 (CPU)}, {CuPy rojo-negro, float64 (GPU)},
+          {CuPy rojo-negro, float32 (GPU)}},
+        yticklabel style={font=\small},
+        xlabel={ns por actualización de nodo}, xlabel style={font=\small},
+        xticklabel style={font=\small},
+        axis x line*=bottom, axis y line*=left, ytick style={draw=none},
+        point meta=explicit symbolic,
+        nodes near coords, nodes near coords style={font=\small, anchor=west},
+      ]
+      \addplot[fill=black!40, draw=none] coordinates {
+        (50.96,1) [51.0~ns] (22.71,2) [22.7~ns] (7.77,3) [7.8~ns]};
+      \addplot[fill=blue!70!black, draw=none] coordinates {
+        (2.37,4) [2.4~ns: 3.3 veces más rápido que numba]
+        (1.19,5) [1.2~ns: 6.5 veces más rápido que numba]};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Tiempo por actualización de nodo en la malla de 4.9 millones de nodos
+    ($h = 0.0015625$, 200 iteraciones por medición), en un mismo equipo (i7-11800H y RTX 3050 Ti
+    Laptop). Datos de \texttt{resultados\_jimTronco.json}, escritos por \texttt{benchmark\_gpu.py}.}
+  \label{fig:gpu}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Nanosegundos por actualización en el equipo con GPU, para cada malla
+    (\texttt{resultados\_jimTronco.json}).}
+  \label{tab:gpu}
+  \begin{tabular}{@{}rrrrrrr@{}}
+    \toprule
+    & & \multicolumn{3}{c}{CPU (i7-11800H)} & \multicolumn{2}{c}{GPU (RTX 3050 Ti)} \\
+    \cmidrule(lr){3-5}\cmidrule(l){6-7}
+    $h$ & nodos libres & numba f64 & NumPy f64 & NumPy f32 & CuPy f64 & CuPy f32 \\
+    \midrule
+    0.0125    & 75\,998    & 6.97 & 11.54 & 4.21  & 9.47 & 10.00 \\
+    0.00625   & 305\,598   & 7.25 & 20.81 & 6.31  & 2.82 & 2.44 \\
+    0.003125  & 1\,225\,598 & 7.39 & 76.91 & 18.06 & 2.45 & 1.26 \\
+    0.0015625 & 4\,908\,798 & 7.77 & 50.96 & 22.71 & 2.37 & 1.19 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Con 76 mil nodos la GPU tarda $\sim$10~ns, igual que la CPU: el costo de lanzar operaciones pequeñas
+domina. Hasta converger con $h = 0.00625$, la GPU tarda 1.2~s, NumPy en la CPU de Windows 3.4~s y en el
+ThinkPad 11.6~s, con las mismas 1025 iteraciones y la misma carga. float32 rinde solo el doble en la
+GPU, aunque esta tarjeta calcula en float64 unas 64 veces más lento: lo que manda es el ancho de banda
+de memoria.
+
+% ---------------------------------------------------------------------------
+\section{Preguntas probables}
+
+Cada respuesta cabe en dos o tres frases. Si piden más, el paso correspondiente de las secciones
+anteriores tiene la deducción.
+
+\pregunta{¿De dónde sale el 4/6 de la ecuación del eje?}
+En $r = 0$, por simetría y L'Hôpital, el laplaciano es $2\partial_r^2\phi + \partial_z^2\phi$. Con el
+nodo espejo $\phi_{-1} = \phi_1$, $\partial_r^2\phi \approx 2(\phi_1 - \phi_0)/h^2$; al despejar
+$\phi_0$ aparecen $4\phi_1$ y el 6.
+
+\pregunta{¿Por qué el caminante tiene deriva hacia afuera?}
+Sus probabilidades son los pesos de la ecuación discreta, y el término $\frac1r\partial_r\phi$ hace
+$p_{r+} > p_{r-}$. Es la proyección radial de un movimiento browniano 3D: hay más espacio a radios
+mayores.
+
+\pregunta{¿Por qué $C$ converge con orden 1 y no 2?}
+En la punta de una lámina, $\phi \sim \rho^{1/2}$ y $\sigma \sim d^{-1/2}$. Un esquema de segundo orden
+no representa esa singularidad, y el error de las magnitudes globales queda dominado por las puntas:
+escala como $h$.
+
+\pregunta{¿Por qué la carga no depende de la caja y $C_{12} = C_{21}$ es exacto?}
+La discretización es de volúmenes finitos: el flujo por una caja es la suma de los flujos de sus
+celdas, y en los nodos libres esos flujos valen cero. La matriz es simétrica al pesarla por el volumen
+de cada celda, así que la reciprocidad se cumple sin aproximación.
+
+\pregunta{¿Por qué la fuente flotante no deja los tubos en $\pm\Delta V/2$?}
+Sin conexión a tierra, la carga total es cero. Solo cuentan las capacidades a tierra:
+$\phi_2 = C_{1g}/(C_{1g} + C_{2g})$. Como $C_{1g}$ (las puntas) es mucho menor que $C_{2g}$, el tubo
+exterior queda casi a tierra.
+
+\pregunta{¿Por qué $q \propto 1/r$ anula la varianza, y por qué no en toda la región?}
+El integrando $\frac12|\vect E|^2\cdot2\pi r$ va como $1/r$ cuando $|\vect E| \propto 1/r$, así que
+$f/q$ es constante. Cerca de las puntas el campo deja de ser ideal y los pesos se dispersan: ahí está
+toda la varianza que queda.
+
+\pregunta{¿Por qué el corte de Hull no depende del perfil $\phi(r)$?}
+Solo usa la conservación de $p_\theta$, que fija $v_\theta$ en el ánodo, y la de energía, que fija la
+energía total en el ánodo ($\Delta V$). El camino intermedio no entra.
+
+\pregunta{¿Por qué Boris y no RK4?}
+La rotación magnética de Boris conserva $|\vect v|$ exactamente, y el método es simpléctico con
+$\vect B = 0$: el error de energía queda acotado. RK4 es de orden 4 pero acumula deriva; en corridas
+largas pierde, y cuesta 14 veces más por paso.
+
+\pregunta{¿Por qué interpolar $\phi$ de forma cúbica y no $\vect E$ bilineal?}
+Con $\vect E = -\nabla\phi_\text{int}$, el trabajo entre dos puntos depende solo de $\phi_\text{int}$ en
+los extremos, y $\phi_\text{int}$ es exacta sobre los tubos. El bilineal no es un gradiente: hace
+trabajo neto. Por eso corre el corte de Hull $-0.35$\,\%, y ese error no baja con $\Delta t$.
+
+\pregunta{¿Qué hace caótica a la trampa, y por qué el Orbitrap no lo es?}
+Lejos de las puntas, $r$ y $z$ son independientes, y el sistema es integrable. En las puntas,
+$U\ef$ no es separable y mezcla ambos movimientos. El Orbitrap se diseña con un potencial separable y
+armónico en $z$, para que la frecuencia axial no dependa de la energía.
+
+\pregunta{¿Cómo sabes que el caos no es un artefacto numérico?}
+Con la misma interpolación, las órbitas de baja energía son regulares. Con la malla de $h = 0.0125$,
+los exponentes de Lyapunov se repiten: 0.031 en ambas para $\delta = 0.03$, y 0.08--0.09 para
+$\delta = 0.05$.
+
+\pregunta{¿Por qué $\omega$ óptimo baja con los tubos?}
+Los tubos son nodos fijos dentro del dominio: el modo de error más lento queda más confinado y su
+$\lambda_1$ crece de 1.72 a 9.36. Con $\rho_J$ más lejos de 1, Young da un $\omega$ menor.
+
+\pregunta{¿Por qué float32 se estanca en $3\times10^{-6}$ y no en $10^{-7}$?}
+Cada actualización redondea en $\sim\varepsilon_{32}$, y SOR reduce el error solo por
+$\omega - 1 \approx 0.95$ por iteración. El ruido se acumula como $1/(2 - \omega) \approx 19$.
+
+\pregunta{¿Por qué el speedup no llega a 8? ¿Qué es la $f$ de Amdahl aquí?}
+Hay 4 núcleos físicos, y cada uno rinde menos cuando trabajan todos. El \texttt{Pool} cuesta solo
+0.1~s; la $f$ ajustada describe el hardware, no código serial.
+
+\pregunta{¿Por qué la GPU no gana en la malla chica, y por qué float32 rinde solo el doble?}
+Con pocos nodos domina el costo de lanzar cada operación. En mallas grandes manda el ancho de banda de
+memoria, y float32 mueve la mitad de bytes, aunque la tarjeta calcule en float64 64 veces más lento.
+
+% ---------------------------------------------------------------------------
+\section{Límites y afirmaciones que no hay que hacer}
+
+Varias conclusiones son más estrechas de lo que parecen. Decirlas con su alcance exacto evita
+objeciones fáciles.
+
+\begin{itemize}
+  \item \textbf{``El campo bilineal produce deriva de energía''.} Solo cuando la órbita pasa a menos de
+    $2h$ de un tubo. El electrón que se mueve en zona lisa conserva la energía igual con ambos campos
+    ($\sim5\times10^{-5}$).
+  \item \textbf{``La órbita de $\boldsymbol{\delta = 0.02}$ es regular''.} La que parte en $r_0 = 0.52$
+    tiene un $\lambda(t)$ que se aplana cerca de $3\times10^{-3}$ en vez de seguir cayendo. Podría
+    estar en una capa caótica delgada; lo seguro es la órbita de la isla con $\delta = 0.03$, que cae
+    como $1/t$.
+  \item \textbf{``$\boldsymbol f$ de Amdahl $= 0.1$ es la parte serial del código''.} El \texttt{Pool}
+    cuesta 0.02--0.1~s; esa $f$ describe el ritmo de los núcleos.
+  \item \textbf{``La GPU es 3.3 veces más rápida que el ThinkPad''.} La comparación justa es CPU contra
+    GPU dentro del mismo equipo con Windows. Los dos equipos difieren en CPU, sistema operativo y
+    versión de NumPy.
+  \item \textbf{Un ion chocó con $\boldsymbol{\delta = 0.0625}$}, 0.001 bajo el umbral. Cae dentro del
+    error de energía de Boris y del sobreimpulso de la interpolación junto al tubo; no contradice
+    $\delta_\text{tubo} = 0.0634$.
+  \item \textbf{Los tiempos y speedups cambian entre corridas} (con 4 procesos dio 3.04 en una corrida
+    y 3.44 en otra). Las cifras físicas no cambian.
+\end{itemize}
+
+Límites del modelo y extensiones:
+\begin{itemize}
+  \item Las partículas son de prueba, sin carga espacial. Un PIC permitiría estudiar la nube de
+    electrones del magnetrón y la corriente limitada por carga espacial (Langmuir--Blodgett).
+  \item Los tubos son láminas de espesor cero, y todo es axisimétrico: no hay perturbaciones
+    azimutales.
+  \item Con \emph{end hats} al potencial del cátodo se cortarían las pérdidas por las puntas; habría
+    que volver a resolver el campo con esos conductores.
+  \item Quedaron sin hacer el resonador coaxial con FDTD (rama A del plan) y \emph{walk-on-spheres}
+    como método sin malla.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Cómo reproducir}
+
+El notebook corre completo de arriba abajo en unos 4 minutos en el ThinkPad (i7-8550U, 4 núcleos), sin
+errores y con las celdas en orden.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}L{0.47\textwidth}Y@{}}
+  \toprule
+  Archivo (carpeta \texttt{trabajo final}) & Qué es \\
+  \midrule
+  \texttt{Trabajo\_Final\_Jorge\_Moreno.ipynb} / \texttt{.html} & El entregable, ejecutado \\
+  \texttt{caminante\_rz.py} & Módulo de los caminantes; lo escribe la celda de H3 con
+    \texttt{\%\%writefile} \\
+  \texttt{benchmark\_gpu.py} & Comparación CPU/GPU, independiente del notebook \\
+  \texttt{resultados\_jorgex1.json}, \texttt{resultados\_jimTronco.json} & Mediciones de cada equipo;
+    H9 solo las lee \\
+  \texttt{PLAN.md}, \texttt{H1\_guia.md} & Plan e hitos; guía inicial de H1 \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{Entorno:} \texttt{\textasciitilde/Documentos/códigos/.venv}, con Python 3.13.5, numpy
+    2.4.6, scipy 1.18.0, numba 0.68.1, matplotlib 3.11.0 y psutil. La primera celda de código imprime
+    estas versiones.
+  \item \textbf{Lo más lento:} el SOR con $h = 0.003125$ en H4 ($\sim$45~s), las secciones de Poincaré
+    en H8 y los \texttt{Pool} de H3 y H9.
+  \item \textbf{GPU:} \texttt{benchmark\_gpu.py} corrió en el equipo con Windows (\texttt{jimTronco},
+    RTX 3050 Ti Laptop), en un entorno aparte con numpy, numba y \texttt{cupy-cuda12x}, y tardó
+    $\sim$2 minutos. Sin los JSON, la celda de comparación avisa y sigue.
+\end{itemize}
+
+\end{document}

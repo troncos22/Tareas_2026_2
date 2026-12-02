@@ -1,0 +1,552 @@
+% Plan de trabajo del trabajo final, actualizado según lo implementado en el notebook.
+% El plan original sigue en PLAN.md.
+% Compilar con: latexmk -pdf PLAN.tex
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-nodecimaldot,es-tabla,es-noshorthands]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage{booktabs,tabularx,xltabular}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+\newcommand{\vect}[1]{\mathbf{#1}}
+\newcommand{\ef}{_\text{ef}}
+\newcommand{\nohecho}{\textit{(no se hizo)}}
+\newcommand{\clase}[1]{\textit{(clase #1)}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareMathOperator{\signo}{signo}
+
+\title{Trabajo final: condensador cilíndrico en recinto a potencial cero\\[4pt]
+  \large Plan de trabajo, actualizado según lo implementado}
+\author{Jorge Ignacio Moreno Farías\\
+  \small Física Computacional para Data Science, UAI}
+\date{2 de diciembre de 2026}
+
+\begin{document}
+\maketitle
+
+\noindent Alcance elegido:
+\begin{itemize}
+  \item \textbf{Parte I}: electrostática.
+  \item \textbf{Parte II, rama B}: partículas cargadas.
+  \item \textbf{Parte III}: rendimiento.
+\end{itemize}
+Este documento describe el plan tal como quedó implementado en
+\texttt{Trabajo\_Final\_Jorge\_Moreno.ipynb}. Los hitos H1--H10 están completos. Lo que estaba en el
+plan original y no se hizo queda marcado \nohecho; la sección~\ref{sec:cambios} resume qué cambió
+respecto del plan original (\texttt{PLAN.md}).
+
+\tableofcontents
+
+% ---------------------------------------------------------------------------
+\section{Convenciones}
+
+\paragraph{Geometría.}
+\begin{itemize}
+  \item Dos tubos delgados (láminas de espesor cero) de radios $R_1 = 0.4$ y $R_2 = 1$ y altura
+    $H = 4$, dentro de un recinto de radio $R_3 = 2$ y altura $L = 6$.
+  \item La malla cubre $z \in [0, L]$. Los tubos van de $z_a = (L - H)/2 = 1$ a $z_b = (L + H)/2 = 5$,
+    centrados en $z = L/2$.
+  \item El tubo interior está a $-\Delta V/2$ y el exterior a $+\Delta V/2$; la pared y las tapas
+    están a 0~V.
+\end{itemize}
+
+\paragraph{Malla.}
+\begin{itemize}
+  \item Paso único $h$ en $r$ y en $z$, con $r_i = ih$ y $z_j = jh$.
+  \item Pasos usados: $h = 0.1,\ 0.05,\ 0.025,\ 0.0125,\ 0.00625$ y $0.003125$. Cada uno es la mitad
+    del anterior (lo que permite Richardson), y todos dejan $R_1$, $R_2$, $z_a$ y $z_b$ sobre nodos.
+  \item Las partículas usan el campo de $h = 0.00625$; el de $h = 0.0125$ sirve para comprobar que los
+    resultados no dependen de la malla.
+\end{itemize}
+
+\paragraph{Unidades adimensionales} (como la ``convención de unidades'' de la clase 14):
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+  \toprule
+  Magnitud & Escala \\
+  \midrule
+  Longitud & $R_2$ \\
+  Potencial & $\Delta V$ \\
+  Carga & $\varepsilon_0\Delta V R_2$ \\
+  Capacidad & $\varepsilon_0 R_2$ \\
+  Tiempo & $t_0 = R_2/\sqrt{|q|\Delta V/m}$ \\
+  Campo magnético & $B_0 = \sqrt{m\Delta V/|q|}\,/R_2$ \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+Con $\varepsilon_0 = 1$, los tubos quedan a $\phi_1 = -\tfrac12$ y $\phi_2 = +\tfrac12$, y la ecuación
+de movimiento queda
+\[
+  \frac{d\vect v}{dt} = s\,\big(\vect E + \vect v\times\vect B\big), \qquad s = \signo(q),
+\]
+sin masa ni carga. La frecuencia de ciclotrón es $\omega_c = |\vect B|$.
+
+% ---------------------------------------------------------------------------
+\section{Parte I: electrostática}
+
+\subsection{H1--H2. Solver SOR en \texorpdfstring{$(r, z)$}{(r, z)} (extiende la Tarea 03)}
+
+\paragraph{Discretización.} Con diferencias centrales y $h/(2r_i) = 1/(2i)$, en los nodos fuera del
+eje:
+\[
+  \phi_{i,j} = \tfrac14\Big[\big(1+\tfrac{1}{2i}\big)\,\phi_{i+1,j}
+    + \big(1-\tfrac{1}{2i}\big)\,\phi_{i-1,j} + \phi_{i,j+1} + \phi_{i,j-1}\Big].
+\]
+En el eje, por simetría y L'Hôpital, $\nabla^2\phi = 2\,\partial_r^2\phi + \partial_z^2\phi$, y con el
+nodo espejo $\phi_{-1,j} = \phi_{1,j}$:
+\[
+  \phi_{0,j} = \tfrac16\big[4\phi_{1,j} + \phi_{0,j+1} + \phi_{0,j-1}\big].
+\]
+Ambas expresiones se deducen a mano; esa deducción es material de la defensa.
+
+\paragraph{Algoritmo} (\texttt{sor\_rz}, compilado con \texttt{numba}).
+\begin{itemize}
+  \item Barrido lexicográfico en el lugar: $\phi \leftarrow \phi + \omega\,(\phi_\text{GS} - \phi)$.
+  \item Una máscara \texttt{fijo} marca pared, tapas y nodos de los tubos; para agregar los tubos en H2
+    basta con marcarlos, sin tocar el solver.
+  \item Criterio de parada: $\max|\phi_\text{GS} - \phi|/\max|\phi| < \text{tol}$ sobre los nodos
+    libres. Para los estudios de convergencia, $\text{tol} = 10^{-11}$, muy por debajo del error de
+    discretización; para contar iteraciones, $10^{-8}$.
+\end{itemize}
+
+\paragraph{Validación sin conductores (H1).}
+\begin{itemize}
+  \item \textbf{Test A}, frontera suave: pared con $\phi = \sin(\pi z/L)$ y tapas a 0. La solución
+    exacta es un solo término, $\phi = \dfrac{I_0(\pi r/L)}{I_0(\pi R_3/L)}\sin\dfrac{\pi z}{L}$.
+    Se espera orden 2.
+  \item \textbf{Test B}, pared constante a 1 y tapas a 0, con borde discontinuo en las esquinas:
+    \[
+      \phi = \sum_{n\ \text{impar}} \frac{4}{n\pi}\,\frac{I_0(n\pi r/L)}{I_0(n\pi R_3/L)}\,
+        \sin\frac{n\pi z}{L}.
+    \]
+    $I_0$ desborda desde $n \approx 681$, así que el cociente se arma con \texttt{i0e}. El error
+    global no baja en las esquinas; lejos de ellas ($r \le 0.8R_3$, $0.1L \le z \le 0.9L$) se espera
+    orden 2.
+  \item \textbf{Test C}, eje ``ingenuo'': el test A con $\phi_{0,j} = \phi_{1,j}$, para mostrar que la
+    ecuación del eje importa.
+\end{itemize}
+
+\paragraph{$\omega$ óptimo.}
+\begin{itemize}
+  \item Sin tubos: $\rho_J \approx 1 - h^2\lambda_1/4$, con $\lambda_1 = (j_{01}/R_3)^2 + (\pi/L)^2$ y
+    $j_{01} = 2.4048$, y Young da $\omega_\text{opt} = 2/\big(1 + \sqrt{1-\rho_J^2}\big)$. Se compara
+    con el mínimo de las iteraciones en función de $\omega$ para $h = 0.1$ y $0.05$.
+  \item Con tubos no hay $\lambda_1$ cerrado. Se mide el mejor $\omega$ con $h = 0.05$, se invierte
+    Young, $\rho_J = \sqrt{1 - (2/\omega - 1)^2}$, y sale $\lambda\ef = 4(1 - \rho_J)/h^2$, que se usa
+    en las demás mallas.
+  \item Costo: las iteraciones de Gauss--Seidel escalan como $h^{-2}$ y las de SOR óptimo como $h^{-1}$.
+\end{itemize}
+
+\paragraph{Con conductores (H2).}
+\begin{itemize}
+  \item En la zona central, lejos de las puntas, la solución debe parecerse a la del coaxial infinito:
+    $\phi = -\tfrac12 + \ln(r/R_1)/\ln(R_2/R_1)$ entre los tubos,
+    $\phi = \tfrac12\ln(R_3/r)/\ln(R_3/R_2)$ entre el tubo exterior y la pared, y $\phi = -\tfrac12$
+    dentro del tubo interior.
+  \item Convergencia en $h$ de la capacidad con $h = 0.1$ a $0.00625$, y Richardson con el orden
+    observado $p$:
+    \[
+      p = \log_2\frac{C_{4h} - C_{2h}}{C_{2h} - C_h}, \qquad C_R = C_h + \frac{C_h - C_{2h}}{2^p - 1}.
+    \]
+    Se espera $p \approx 1$ y no 2: en la punta de una lámina, $\phi \sim \rho^{1/2}$ y
+    $\sigma \sim d^{-1/2}$.
+\end{itemize}
+
+\subsection{H3. Segundo método: caminata aleatoria sesgada (extiende la Tarea 04)}
+
+\paragraph{Probabilidades.} Son los pesos de la ecuación discreta:
+\begin{itemize}
+  \item fuera del eje, $p_{r\pm} = (1 \pm \tfrac{1}{2i})/4$ y $p_{z\pm} = 1/4$;
+  \item en el eje, $p_{r+} = 2/3$ y $p_{z\pm} = 1/6$.
+\end{itemize}
+La deriva radial por paso es $h(p_{r+} - p_{r-}) = h^2/(4r)$: la de la componente radial de una
+caminata 3D isótropa. Sin ese sesgo ($p = 1/4$ en todas direcciones) se resuelve el problema
+cartesiano 2D, que es otro problema físico.
+
+\paragraph{Procedimiento.}
+\begin{itemize}
+  \item El caminante salta hasta tocar un nodo fijo (tubo o pared) y devuelve su potencial.
+  \item El código va en un módulo aparte, \texttt{caminante\_rz.py}, compilado con \texttt{numba}, para
+    que los procesos de un \texttt{multiprocessing.Pool} lo puedan importar. Las semillas salen de
+    \texttt{SeedSequence.spawn}, como en la T04.
+  \item Se compara con SOR en 7 puntos, en unidades de la desviación estándar de cada estimación, y lo
+    mismo con la caminata sin sesgo.
+  \item Error estadístico: en $(0.7, 5.2)$, sobre la punta de los tubos, 24 repeticiones por cada
+    número de caminantes $M$, contra $\sigma_1/\sqrt M$.
+  \item \emph{Walk-on-spheres} en 3D, sin malla: \nohecho.
+\end{itemize}
+
+\subsection{H2 y H4. Magnitudes físicas}
+
+\paragraph{Cargas por Gauss.} El esquema es exactamente de volúmenes finitos: cada nodo tiene una
+celda, un anillo de radios $r_{i\pm1/2}$ y altura $h$, o un disco de radio $h/2$ en el eje.
+\begin{itemize}
+  \item El flujo se mide en caras a mitad de celda: $-2\pi r_{i\pm1/2}(\phi_{i\pm1,j} - \phi_{i,j})$
+    por cada cara radial y $-A_i(\phi_{i,j\pm1} - \phi_{i,j})/h$ por cada cara en $z$, con
+    $A_i = 2\pi r_i h$ y $A_0 = \pi h^2/4$.
+  \item Así la carga no depende de la caja que encierra al tubo, y la reciprocidad $C_{12} = C_{21}$ es
+    exacta, no solo hasta $O(h^2)$. Se comprueba con tres cajas distintas.
+\end{itemize}
+
+\paragraph{Matriz de capacitancias} (el recinto es la referencia): $Q_i = \sum_j C_{ij}\,\phi_j$, con
+dos resoluciones, $(\phi_1, \phi_2) = (1, 0)$ y $(0, 1)$.
+\begin{itemize}
+  \item \textbf{Circuito equivalente:} $C_{12}^{\,p} = -C_{12}$ entre los tubos,
+    $C_{1g} = C_{11} + C_{12}$ del tubo interior a tierra (solo por las puntas) y
+    $C_{2g} = C_{22} + C_{21}$ del exterior a tierra.
+  \item \textbf{Fuente con punto medio a tierra:} $C\ef = -Q_1/\Delta V = C_{12}^{\,p} + C_{1g}/2$.
+  \item \textbf{Fuente flotante:} con $Q_1 + Q_2 = 0$ y $\phi_2 - \phi_1 = \Delta V$,
+    \[
+      \phi_1 = -\frac{C_{2g}}{C_{1g} + C_{2g}}\,\Delta V, \qquad
+      \phi_2 = \frac{C_{1g}}{C_{1g} + C_{2g}}\,\Delta V.
+    \]
+  \item \textbf{Efecto de borde:} con la distancia de las puntas a las tapas fija, $(L - H)/2 = 1$, se
+    resuelve para $H$ de 1 a 12 (Richardson con $p = 1$ entre $h = 0.025$ y $0.0125$) y se ajusta
+    $C\ef(H) = C'H + \Delta C$, con $C' = 2\pi/\ln(R_2/R_1)$. El largo extra por punta es
+    $\Delta L = \Delta C/(2C')$.
+\end{itemize}
+
+\paragraph{Energía (H4).}
+\begin{enumerate}
+  \item $U = \tfrac12\sum_i Q_i\,\phi_i$, con las cargas de Gauss.
+  \item $U = \tfrac12\int|\vect E|^2\,dV$ sumado sobre las aristas de la malla: cada arista radial
+    aporta $\tfrac12\,2\pi r_{i+1/2}(\Delta\phi)^2$ y cada arista en $z$, $\tfrac12 A_i(\Delta\phi)^2/h$.
+    Por la identidad de Green discreta, coincide con la forma 1 hasta la tolerancia de SOR.
+  \item Reparto entre los tres capacitores:
+    $U = \tfrac12\big[C_{12}^{\,p}(\phi_1 - \phi_2)^2 + C_{1g}\phi_1^2 + C_{2g}\phi_2^2\big]$.
+  \item Monte Carlo \clase{13} en la región entre los tubos, uniforme y con muestreo por importancia:
+    \begin{itemize}
+      \item $q(r, z) = \dfrac{1}{r\ln(R_2/R_1)}\cdot\dfrac{1}{\Delta z}$, que se genera como
+        $r = R_1(R_2/R_1)^u$ con $u \sim U(0,1)$.
+      \item El peso $f/q = \pi\,\Delta z\,\ln(R_2/R_1)\,r^2|\vect E|^2$ es constante si
+        $|\vect E| \propto 1/r$: varianza cero en el caso ideal.
+      \item Se integran franjas $|z - L/2| \le s$ cada vez más altas, para ver que la varianza que queda
+        viene de las puntas. El campo se interpola de forma bilineal desde \texttt{np.gradient}, y la
+        referencia es la regla del trapecio sobre la misma malla.
+    \end{itemize}
+\end{enumerate}
+
+\paragraph{Densidad de carga en las puntas (H4).}
+\begin{itemize}
+  \item En cada nodo del tubo, el flujo de su celda por las dos caras radiales, dividido por el área:
+    \[
+      \sigma_j = \frac{r_{i+1/2}\,(\phi_{i,j} - \phi_{i+1,j}) + r_{i-1/2}\,(\phi_{i,j} - \phi_{i-1,j})}
+        {r_i\,h}.
+    \]
+  \item Cerca de la punta, $\sigma(d) = a\,d^{-1/2}(1 + k\,d + \dots)$. Se ajusta
+    $\sigma = a\,d^{\,p}(1 + k\,d)$ con $p$ libre y $8h \le d \le 0.15$, con $h$ hasta $0.003125$, y se
+    extrapola $p$ en $h$. Se espera $p \to -1/2$.
+\end{itemize}
+
+\paragraph{Diseño contra ruptura} (máximo de $U$ a $E_\text{max}$ fijo en función de $R_2/R_1$):
+\nohecho.
+
+% ---------------------------------------------------------------------------
+\section{Parte II, rama B: partículas en el campo calculado}
+
+\subsection{H5. Integrador de Boris}
+
+Es el leapfrog de la clase 14 con un paso magnético en el medio. Con $\vect t = s\,\vect B\,\Delta t/2$:
+\begin{enumerate}
+  \item $\vect v^- = \vect v^{n-1/2} + s\,\vect E(\vect x^n)\,\Delta t/2$.
+  \item Rotación pura, que no cambia $|\vect v|$:
+    \[
+      \vect v' = \vect v^- + \vect v^-\times\vect t, \qquad
+      \vect v^+ = \vect v^- + \vect v'\times\frac{2\vect t}{1+t^2}.
+    \]
+  \item $\vect v^{n+1/2} = \vect v^+ + s\,\vect E(\vect x^n)\,\Delta t/2$.
+  \item $\vect x^{n+1} = \vect x^n + \vect v^{n+1/2}\,\Delta t$.
+\end{enumerate}
+
+\paragraph{Detalles de implementación.}
+\begin{itemize}
+  \item Con $\vect B = 0$ es exactamente el leapfrog de la clase 14.
+  \item \textbf{Inicio:} para partir de $\vect v(0)$ se aplica una actualización de $-\Delta t/2$.
+    \textbf{Diagnósticos:} la velocidad en $t_n$ sale de media actualización hacia adelante.
+  \item En coordenadas \textbf{cartesianas}, para evitar la singularidad de las ecuaciones en $r = 0$.
+    Como $\vect B$ es axial, los productos cruz se escriben a mano.
+  \item Todo en \texttt{numba}, una partícula por llamada. El campo se pasa como función
+    \texttt{campo(x, y, z, par)}, así que en H6 basta con cambiarla.
+  \item \textbf{Paso de tiempo:} se elige por convergencia. Los resultados se repiten al dividir
+    $\Delta t$ (por ejemplo, el corte de Hull con $\Delta t = 0.01$, $0.005$ y $0.0025$).
+  \item \textbf{Comparación:} RK4 con el mismo campo, para contrastar conservación y costo.
+\end{itemize}
+
+\subsection{H5. Tests con el campo analítico}
+
+\begin{enumerate}
+  \item \textbf{$\vect B$ uniforme, $\vect E = 0$.} Boris rota en $\theta$ con
+    $\tan(\theta/2) = \omega_c\Delta t/2$. De ahí salen dos predicciones exactas, que se comparan con
+    $\omega_c\Delta t$ entre 0.05 y 1:
+    \[
+      \frac{\omega_\text{num}}{\omega_c} = \frac{2\arctan(\omega_c\Delta t/2)}{\omega_c\Delta t},
+      \qquad \frac{r}{r_L} = \sqrt{1 + \Big(\frac{\omega_c\Delta t}{2}\Big)^2}.
+    \]
+  \item \textbf{Coaxial ideal, $\vect B = 0$, ion positivo.} Con $E_r = -1/\big(r\ln(R_2/R_1)\big)$:
+    \begin{itemize}
+      \item toda órbita circular tiene $v_c^2 = 1/\ln(R_2/R_1)$, sin importar el radio (se prueba en
+        $r_0 = 0.5$, $0.7$ y $0.9$);
+      \item una órbita perturbada oscila con $\kappa = \sqrt2\,\Omega$: avanza $360^\circ/\sqrt2 =
+        254.56^\circ$ entre máximos radiales y $127.28^\circ$ de un máximo al mínimo siguiente, como en
+        el deflector de $127^\circ$.
+    \end{itemize}
+  \item \textbf{Órbita tipo magnetrón y conservación a largo plazo.} Un electrón parte del reposo en
+    $r_0 = 0.6$, con $B = 4.5$.
+    \begin{itemize}
+      \item De $p_\theta = r v_\theta + sBr^2/2$ y de la energía sale el radio de retorno como raíz de
+        \[
+          g(r) = \frac{B^2(r^2 - r_0^2)^2}{8r^2} - \frac{\ln(r/r_0)}{\ln(R_2/R_1)},
+        \]
+        que se resuelve con Newton--Raphson \clase{3}.
+      \item Error de energía de Boris y de RK4 hasta $t = 2\times10^4$ (unos 14\,000 períodos de
+        ciclotrón), con $\omega_c\Delta t = 0.4$, $0.2$, $0.1$ y $0.05$.
+    \end{itemize}
+\end{enumerate}
+
+\subsection{H6. Campo numérico en la posición de la partícula}
+
+\paragraph{Interpolación.}
+\begin{itemize}
+  \item \textbf{Cúbica de $\phi$:} núcleo de Keys (Catmull--Rom, $a = -\tfrac12$), con un esténcil de
+    $4\times4$ nodos, y $\vect E = -\nabla\phi_\text{int}$. La fuerza es exactamente conservativa y
+    $\phi_\text{int}$ pasa por los valores nodales.
+  \item \textbf{Bilineal de $\vect E$}, para comparar: $E_r$ y $E_z$ con diferencias centrales en los
+    nodos, interpolados por separado. No es el gradiente de ningún potencial.
+  \item \textbf{Bordes:} en el eje, el nodo espejo; en la pared y las tapas se repite el último nodo
+    (ahí las partículas se absorben).
+  \item \textbf{Junto a los tubos:} $\partial_r\phi$ salta al cruzar una lámina con carga, y ningún
+    interpolante suave lo representa. A menos de $2h$ de un tubo los dos métodos fallan; con el cúbico,
+    ese error no cambia la energía, porque el trabajo depende solo de $\phi_\text{int}$ en los extremos.
+\end{itemize}
+
+\paragraph{Absorción.} Después de cada paso se revisa si el segmento recorrido cruzó $r = R_1$ o
+$r = R_2$ a una altura (interpolada en el segmento) entre $z_a$ y $z_b$, o si salió del recinto
+($r \ge R_3$, $z \le 0$ o $z \ge L$). Se registra dónde terminó cada partícula. Una partícula que parte
+sobre un tubo y se aleja no cuenta como choque.
+
+\paragraph{Comprobaciones.}
+\begin{enumerate}
+  \item Precisión del campo contra el coaxial ideal en la zona central ($|z - L/2| \le 0.5$) y a menos
+    de $2h$ del tubo interior.
+  \item Energía ganada por un electrón que va del cátodo al ánodo con $B = 0$: debe ser $\Delta V$.
+  \item Campo numérico contra analítico en $z = L/2$: la órbita tipo magnetrón y el ángulo de enfoque
+    del ion de H5.
+  \item Energía a largo plazo ($t$ hasta $10^5$) de un ion atrapado ($r_0 = 0.5$, $v_z = 0.3$) y de un
+    electrón con $B = 4.5$ que rebota cerca de una punta.
+  \item Error del integrador o del campo: la órbita del ion con $\Delta t$ cada vez menor. El error del
+    integrador baja como $\Delta t^2$; el trabajo de un campo no conservativo no depende de $\Delta t$.
+\end{enumerate}
+
+\subsection{H7. Experimento 1: magnetrón (electrones, \texorpdfstring{$s = -1$}{s = -1})}
+
+\paragraph{Montaje.} El tubo interior ($-\Delta V/2$) es el cátodo y el exterior ($+\Delta V/2$) el
+ánodo. Se agrega un campo axial uniforme $B\hat z$ y los electrones parten desde $r = R_1$.
+
+\paragraph{Corte de Hull.} De la conservación de $p_\theta$, un electrón que parte del reposo tiene
+$v_\theta(r) = B(r^2 - R_1^2)/(2r)$; llega al ánodo si $\tfrac12 v_\theta(R_2)^2 \le \Delta V$:
+\[
+  B_H = \frac{2\sqrt2}{1-(R_1/R_2)^2}\,B_0 = 3.36718\,B_0.
+\]
+No depende del perfil $\phi(r)$, solo de $\Delta V$; por eso es un test exigente del campo numérico.
+\begin{itemize}
+  \item Se busca $B_H$ por bisección \clase{3} con el campo analítico, el cúbico y el bilineal, con
+    $\Delta t = 0.01$, $0.005$ y $0.0025$.
+  \item \textbf{Roce con el cátodo:} con $B > B_H$, el electrón vuelve al cátodo con $v_r \to 0$. Se
+    cuenta como absorbido si, después de alejarse, vuelve a menos de $10^{-4}$ de $R_1$.
+\end{itemize}
+
+\paragraph{Destino según el punto de emisión.} Electrones en reposo emitidos desde $z = L/2$ hasta la
+punta $z_b$, con $B/B_H$ entre 0.8 y 1.4, integrados hasta $t = 500$. Las tapas (0~V) están sobre el
+potencial del cátodo, así que el campo de borde puede sacar electrones por los extremos; es lo que
+evitan los \emph{end hats} de un magnetrón real.
+
+\paragraph{Emisión térmica (Monte Carlo, clase 13).}
+\begin{itemize}
+  \item Con $\tau = kT/(|q|\Delta V) = 10^{-3}$ y $10^{-2}$ y $\sigma = \sqrt\tau$: velocidad normal con
+    distribución de Rayleigh, muestreada por transformada inversa, $v_r = \sigma\sqrt{-2\ln(1-u)}$, y
+    componentes tangenciales $N(0, \sigma^2)$.
+  \item \textbf{Hull generalizado:} en el coaxial ideal, el electrón llega al ánodo si y solo si
+    \[
+      K_r(r) = \tfrac12\big(v_{r0}^2 + v_{\theta0}^2\big) + \phi(r) - \phi(R_1)
+        - \tfrac12\Big(\frac{p_\theta + Br^2/2}{r}\Big)^2 > 0
+    \]
+    en todo $R_1 < r \le R_2$. Se compara con la simulación electrón por electrón.
+  \item Se mide el ancho del corte (del 90\,\% al 10\,\% de la corriente) en función de $\tau$; se espera
+    que crezca como $\sqrt\tau$.
+\end{itemize}
+
+\paragraph{Limitación.} Son partículas de prueba, sin carga espacial (ver la sección~\ref{sec:pic}).
+
+\subsection{H8. Experimento 2: trampa de iones alrededor del tubo interior (iones, \texorpdfstring{$s = +1$}{s = +1})}
+
+\paragraph{Montaje.} Iones positivos con $B = 0$ orbitan el tubo interior, que está a $-\Delta V/2$.
+Como el campo es axisimétrico, $\ell = r v_\theta$ se conserva, y el movimiento queda en $(r, z)$ con
+\[
+  U\ef(r, z) = \phi(r, z) + \frac{\ell^2}{2r^2}.
+\]
+Se toma $\ell$ igual al de la órbita circular en $r_c = 0.5$ y energías $E = U_\text{mín} + \delta$.
+Lejos de las puntas, $r$ y $z$ se separan y el sistema es integrable; cerca de ellas, $U\ef$ no es
+separable.
+
+\paragraph{Mediciones.}
+\begin{itemize}
+  \item \textbf{Sección de Poincaré:} $(r, v_r)$ cada vez que el ion cruza $z = L/2$ con $v_z > 0$,
+    para $\delta = 0.01$ a $0.06$ y 21 condiciones iniciales en $z = L/2$ con $v_r = 0$.
+  \item \textbf{Exponente de Lyapunov} \clase{4}: método de Benettin, con separación inicial
+    $d_0 = 10^{-8}$ en $(\vect x, \vect v)$ y reescalado cada 5 unidades de tiempo. Se repite con el
+    campo de $h = 0.0125$ para descartar que el caos venga de la interpolación.
+  \item \textbf{Espectro} \clase{11}: FFT de $r(t)$ con ventana de Hann. Una órbita regular da líneas
+    discretas ($\kappa$, la frecuencia axial y sus combinaciones); una caótica, un espectro continuo.
+  \item \textbf{Profundidad de la trampa:} sobre el tubo interior,
+    $\delta_\text{tubo} = U\ef(R_1) - U_\text{mín}$. Para $\delta$ alrededor de ese valor se cuenta
+    cuántas de 15 órbitas siguen atrapadas hasta $t = 10^4$ y con qué chocan las demás.
+  \item \textbf{Contraste con el Orbitrap} (discusión): su potencial es separable y armónico en $z$, para
+    que la frecuencia axial no dependa de la energía y mida $q/m$.
+\end{itemize}
+
+\subsection{PIC}\label{sec:pic}
+
+Muchos electrones cuya carga se deposita en la malla, con Poisson resuelto en cada paso, para estudiar
+la corriente limitada por carga espacial (Langmuir--Blodgett): \nohecho.
+
+% ---------------------------------------------------------------------------
+\section{Parte III: rendimiento (H9; clases 1 y 10)}
+
+\begin{itemize}
+  \item \textbf{Intérprete contra compilado:} la misma función de SOR en Python puro
+    (\texttt{.py\_func}) y con \texttt{numba}, en ns por actualización de nodo.
+  \item \textbf{SOR rojo-negro:} con la malla coloreada como un tablero, todos los nodos de un color se
+    actualizan a la vez. La función recibe el módulo de arreglos \texttt{xp}, así que el mismo código
+    corre con NumPy (CPU) o CuPy (GPU). Se comprueba que llega a la misma solución que el lexicográfico.
+  \item \textbf{float32 contra float64} \clase{1}: 2500 iteraciones con tolerancia nula. El redondeo se
+    acumula como $1/(2 - \omega)$, así que el residuo de float32 no baja de unos
+    $\varepsilon_{32}/(2 - \omega)$. Se compara también la capacidad en ambas precisiones.
+  \item \textbf{Speedup y Amdahl:} $10^6$ caminantes de H3 repartidos entre $p = 1, \dots, 8$ procesos
+    de un \texttt{Pool}. Se ajusta $S(p) = 1/\big(f + (1 - f)/p\big)$ con $p \le 4$ y con todos los
+    $p$, y se mide el tiempo de cada trabajador para separar lo que se pierde en los núcleos de lo que
+    cuesta el \texttt{Pool}.
+  \item \textbf{Tareas desiguales:} las órbitas de Poincaré de H8 (largas las atrapadas, cortas las que
+    chocan), con reparto estático (\texttt{chunksize} $= \lceil n/p\rceil$) y dinámico
+    (\texttt{chunksize=1}).
+  \item \textbf{GPU:} \texttt{benchmark\_gpu.py}, aparte del notebook, mide el rojo-negro en NumPy y
+    CuPy (float64 y float32) y el lexicográfico en \texttt{numba}, en mallas de 76 mil a 4.9 millones de
+    nodos, con 200 iteraciones fijas por medición. También resuelve $h = 0.00625$ hasta converger y
+    compara la carga con la del notebook. Corrió en el ThinkPad (i7-8550U) y, por SSH, en el equipo
+    con Windows (i7-11800H y RTX 3050 Ti Laptop); cada uno guarda \texttt{resultados\_<equipo>.json} y
+    H9 solo los lee.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Hitos}
+
+Todos los hitos están completos. La última columna resume el resultado con que se cumplió cada uno.
+
+{\small
+\renewcommand{\arraystretch}{1.15}
+\begin{xltabular}{\textwidth}{@{}lL{0.27\textwidth}L{0.25\textwidth}Y@{}}
+  \toprule
+  & Contenido & Listo cuando\ldots & Resultado \\
+  \midrule
+  \endfirsthead
+  \toprule
+  & Contenido & Listo cuando\ldots & Resultado \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endlastfoot
+  H1 & SOR en $(r, z)$ sin conductores & Orden 2 con frontera suave; $\omega$ teórico $\approx$ medido
+    & Orden 2.00; eje ingenuo 15 a 21 veces peor; $\omega$ a menos de 0.005 del óptimo medido \\
+  H2 & Conductores, $C_{ij}$, $\Delta C(H)$, Richardson & $C_{12}=C_{21}$; zona central igual al coaxial
+    infinito & Asimetría $3\times10^{-11}$; zona central a $9\times10^{-6}$; $C\ef = 29.83$,
+    $\Delta C = 2.40$ \\
+  H3 & Caminata sesgada en paralelo & Coincide con SOR dentro de $\sim 1/\sqrt M$ & 7 puntos entre $-1.7$
+    y $+2.1$ desviaciones estándar; sin sesgo, 100 a 245 \\
+  H4 & Energía; $\sigma$ en las puntas & Las formas de $U$ coinciden; pendiente $\approx -1/2$
+    & Coinciden a $10^{-10}$; exponente $-0.49$ extrapolado \\
+  H5 & Boris con el campo analítico & Pasan los tests 1 a 3 & Fórmulas exactas en 6 cifras; error de
+    energía acotado $\propto \Delta t^2$ \\
+  H6 & Interpolación del campo numérico & Coincide con el analítico en la zona central; energía
+    acotada & Energía ganada $0.9999\,\Delta V$ (cúbico) contra 0.993 (bilineal) \\
+  H7 & Magnetrón & $B_H$ numérico $\approx$ Hull; mapa de pérdidas por las puntas & $B_H$ a
+    $6\times10^{-6}$; 7--12\,\% de pérdidas sobre el corte; Hull generalizado en el 99.95\,\% \\
+  H8 & Trampa: Poincaré, Lyapunov, FFT & Regular y caótico distinguibles con los tres diagnósticos
+    & Regular con $\delta \le 0.02$, caótica desde 0.04; $\lambda \approx 0.08$ y $0.031$ \\
+  H9 & Rendimiento & Speedup comparado con Amdahl; CPU contra GPU & \texttt{numba} 200 veces más rápido
+    que Python; GPU 3.3 y 6.5 veces más rápida que \texttt{numba} \\
+  H10 & Redacción y guía de defensa & Todo reproducible desde cero en el notebook & Corre de arriba
+    abajo sin errores; guía de defensa en Claude Docs y en LaTeX \\
+\end{xltabular}
+}
+
+% ---------------------------------------------------------------------------
+\section{Cambios respecto del plan original}\label{sec:cambios}
+
+\paragraph{Se hizo distinto.}
+\begin{itemize}
+  \item \textbf{Interpolación del campo:} el plan proponía un spline bicúbico
+    (\texttt{RectBivariateSpline}); se usó el núcleo cúbico de Keys, que pasa por los nodos, tiene
+    derivada continua y se evalúa dentro de las funciones compiladas con \texttt{numba}, cosa que el
+    spline de SciPy no permite. La idea es la misma: $\vect E$ como gradiente de un $\phi$ interpolado.
+  \item \textbf{Energía:} en vez de trapecio o Simpson, la suma por aristas, que por la identidad de
+    Green discreta coincide exactamente con $\tfrac12\sum Q\phi$. El Monte Carlo quedó para la región
+    entre los tubos, donde se puede estudiar la varianza.
+  \item \textbf{Boris:} la velocidad vive en medios pasos ($\vect v^{n\pm1/2}$), con inicio y
+    diagnósticos a medio paso.
+  \item \textbf{Paso de tiempo:} en vez de exigir $|\vect v|\Delta t < h/2$, $\Delta t$ se eligió por
+    convergencia (resultados que se repiten al dividir $\Delta t$).
+  \item \textbf{Partículas:} se integran una por una en \texttt{numba}, en vez de vectorizar muchas a la
+    vez.
+  \item \textbf{Coordenadas:} la malla va de $z = 0$ a $L$, así que la sección de Poincaré y la emisión
+    central del magnetrón están en $z = L/2$, no en $z = 0$.
+  \item \textbf{Mallas:} los pasos son $0.1/2^k$ en vez de $0.02$, $0.01$ y $0.005$.
+  \item \textbf{Test 3 de conservación:} se hizo con una órbita tipo magnetrón cuyo radio de retorno
+    sale de Newton, y comparando Boris con RK4.
+  \item \textbf{FFT:} solo de $r(t)$, que ya muestra las líneas de $\kappa$ y del rebote axial.
+\end{itemize}
+
+\paragraph{Se agregó.}
+\begin{itemize}
+  \item $\lambda\ef$ con tubos, medido invirtiendo Young.
+  \item El circuito equivalente de tres capacitores y el reparto de la energía entre ellos.
+  \item El criterio de Hull generalizado para la emisión térmica, que predice el destino sin integrar.
+  \item El reparto estático contra dinámico de tareas desiguales.
+  \item La comparación CPU/GPU en un segundo equipo, con \texttt{benchmark\_gpu.py}.
+\end{itemize}
+
+\paragraph{No se hizo.} Diseño contra ruptura, \emph{walk-on-spheres}, PIC y, fuera de la rama
+elegida, el resonador coaxial con FDTD.
+
+% ---------------------------------------------------------------------------
+\section{Preguntas probables en la defensa}
+
+Las respuestas están en la guía de defensa (\texttt{guia\_defensa.pdf}).
+
+\begin{itemize}
+  \item ¿De dónde sale el $4/6$ en la ecuación del eje?
+  \item ¿Por qué el caminante en cilíndricas tiene deriva hacia afuera?
+  \item ¿Qué orden de convergencia obtuviste para $C$ y por qué no es 2?
+  \item ¿Por qué la carga no depende de la caja y $C_{12} = C_{21}$ es exacto?
+  \item ¿Por qué la fuente flotante no deja los tubos en $\pm\Delta V/2$?
+  \item ¿Por qué $q(r) \propto 1/r$ anula la varianza, y por qué no en toda la región?
+  \item ¿Por qué el corte de Hull no depende del perfil $\phi(r)$?
+  \item ¿Por qué Boris y no RK4?
+  \item ¿Por qué interpolar $\phi$ de forma cúbica y no $\vect E$ de forma bilineal?
+  \item ¿Qué hace caótica a la trampa, y por qué el Orbitrap no lo es?
+  \item ¿Por qué la GPU solo gana en mallas grandes, y por qué float32 rinde solo el doble?
+\end{itemize}
+
+\end{document}
